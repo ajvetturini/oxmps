@@ -9,12 +9,24 @@ protocol.add_simulation()
 
 # Read in input oxDNA top and dats
 inputs = []
-for file in Path('/path/to/input/top_and_dats').iterdir():
+seen = set()
+for file in Path('example_inputs').iterdir():
+    if file in seen: continue
+
+    if file.suffix == '.dat':
+        dat = file
+        top = file.with_suffix('.top')
+    else:
+        top = file
+        dat = file.with_suffix('.dat')
+
+    seen.add(dat)
+    seen.add(top)
     inputs.append(SimulationInput(
-            path_dat='/path/to/dat',
-            path_top='/path/to/top',
+            path_dat=dat,
+            path_top=top,
             protocol=protocol,
-            num_seeds=5,  # Specify num independent RNG sims of this input (default=1)
+            num_seeds=3,  # Specify num independent RNG sims of this input (default=1)
             use_retries=True,  # Setting this true adds a fallback mechanism for simulations that fail due to nucelotide-to-nucleotide distances subtly exceeding a threshold
             max_num_retries=3,
             filename=None,  # OPTIONAL, default will be to the shared dat/top name

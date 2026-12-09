@@ -3,7 +3,7 @@ This is a small Python package meant to assist the setup of oxDNA scripts for GP
 Because oxDNA is not memory-intensive, single GPUs can efficiently host many oxDNA simulations in parallel. The number of simulations to fully saturate a card is going to be card- and nucleotide system-specific, but this package is meant to streamline the simulation setup + running of running parallelized instances of oxDNA simulations. I have only used / verified this code using oxDNA on an Ubuntu 20.04 server with a multi-GPU setup (4x RTX A6000 with 48GB VRAM), and I found that using mps enabled me to more efficiently use these high-memory cards to run multiple simulations in parallel for computational time-savings. 
 
 ## Requirements and Installation
-Generally, this is a light package with no external requirements, it simply writes the proper oxDNA input and bash files from a programmatic interface. The bash file is configured to enable MPS when running the simulation to enable efficient process runtimes on a single GPU.
+Generally, this is a light package with only numpy as an external requirement for rng seed handling. Otherwise, this package simply writes the proper oxDNA input and bash files from a programmatic interface. The bash file is configured to enable MPS when running the simulation to enable efficient process runtimes on a single GPU.
 
 You can install this package by cloning:
 ```terminaloutput

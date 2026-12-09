@@ -6,13 +6,13 @@ import re
 class SimulationProtocol:
     def __init__(self, name):
         self.name = name
-        self.protocol = {}
+        self.stages = {}
         self._ct = 1
 
     def _add(self, protocol, sim_type):
         """ Adds a protocol to the simulation pipeline """
         name = f'{self._ct}_{sim_type}'
-        self.protocol[name] = protocol
+        self.stages[name] = protocol
         self._ct += 1
 
     def add_minimization(self, sim_name: str='minimize', **kwargs):
