@@ -7,7 +7,7 @@ from textwrap import dedent
 
 import numpy as np
 
-from .protocols import SimulationProtocol
+from .protocols import SimulationProtocol, MDProtocol, RelaxationProtocol
 
 class SimulationInput:
     """ A simulation input simply connects an input oxDNA topology / dat file with a specified simulation protocol
@@ -174,6 +174,7 @@ def _write_mps_batch(ct, output, batch, oxdna_path, cuda_device, use_retries, ma
     batch_bash.write_text(bash_text, encoding="utf-8", newline="\n")
 
     return batch_name
+
 def _get_retry_text(batch, oxdna_path, cuda_device, max_num_retries):
     """ This is the mps-enabled bash text for running the specified protocol WITH attempts for retries.
     Overall, this functionality is likely specific to my systems, but i have found that between relaxation
@@ -181,7 +182,173 @@ def _get_retry_text(batch, oxdna_path, cuda_device, max_num_retries):
     overcome this, I continue with a repeated relaxation of the most-recent relaxation configuration (up until
     max_num_retries). This repeat is a short relaxation (1e6 steps) but typically corrects the input to simulation.
     """
-    pass
+    if isinstance(max_num_retries, bool) or not isinstance(max_num_retries, int):
+        raise TypeError("max_num_retries must be an integer")
+    if max_num_retries < 0:
+        raise ValueError("max_num_retries must be nonnegative")
+    if max_num_retries == 0:
+        return _get_no_retry_text(batch, oxdna_path, cuda_device)
+
+    bash_text = dedent(r'''
+            #!/usr/bin/env bash
+            set -euo pipefail
+            OXDNA_BIN=$(command -v __OXDNA_PATH__)
+            [[ "$OXDNA_BIN" == /* ]] || OXDNA_BIN="$PWD/$OXDNA_BIN"
+            command -v nvidia-cuda-mps-control >/dev/null
+            cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
+            export OMP_NUM_THREADS=${OMP_NUM_THREADS:-1}
+            export CUDA_VISIBLE_DEVICES=__CUDA_DEVICE__
+            max_retries=__MAX_RETRIES__
+            pids=()
+            mps_started=0
+            cleanup() {
+                status=$?
+                trap - EXIT INT TERM
+                for pid in "${pids[@]}"; do kill -TERM "$pid" 2>/dev/null || true; done
+                for pid in "${pids[@]}"; do wait "$pid" 2>/dev/null || true; done
+                if (( mps_started )); then
+                    printf 'quit\n' | nvidia-cuda-mps-control >/dev/null 2>&1 || true
+                fi
+                exit "$status"
+            }
+            trap cleanup EXIT
+            trap 'exit 130' INT
+            trap 'exit 143' TERM
+            mps_root=$(mktemp -d /tmp/oxmps.XXXXXX)
+            export CUDA_MPS_PIPE_DIRECTORY="$mps_root/pipe"
+            export CUDA_MPS_LOG_DIRECTORY="$mps_root/log"
+            mkdir -p "$CUDA_MPS_PIPE_DIRECTORY" "$CUDA_MPS_LOG_DIRECTORY"
+            nvidia-cuda-mps-control -d
+            mps_started=1
+            ready=0
+            for attempt in {1..50}; do
+                if printf 'get_server_list\n' | nvidia-cuda-mps-control >/dev/null 2>&1; then
+                    ready=1
+                    break
+                fi
+                sleep 0.1
+            done
+            (( ready )) || { echo "MPS did not start; see $CUDA_MPS_LOG_DIRECTORY" >&2; exit 1; }
+            unset CUDA_VISIBLE_DEVICES
+
+            is_bond_distance_error() {
+                grep -Eiq 'distance between bonded neighbo.*exceeds acceptable values' "$1" || {
+                    grep -Eiq 'bonded|nucleotide|particle' "$1" && grep -Eiq 'too far apart' "$1"
+                }
+            }
+
+            run_pipeline() {
+                local directory=$1
+                shift
+                local child="" stage backend relaxation configuration seed status
+                local attempts prefix recovery_conf retry_seed log
+                local -a args
+                cleanup_pipeline() {
+                    if [[ -n "$child" ]]; then
+                        kill -TERM "$child" 2>/dev/null || true
+                        wait "$child" 2>/dev/null || true
+                    fi
+                }
+                run_oxdna() {
+                    local result
+                    "$OXDNA_BIN" "$@" &
+                    child=$!
+                    if wait "$child"; then
+                        child=""
+                        return 0
+                    else
+                        result=$?
+                        child=""
+                        return "$result"
+                    fi
+                }
+                trap cleanup_pipeline EXIT
+                trap 'exit 130' INT
+                trap 'exit 143' TERM
+                cd -- "$directory"
+                while (( $# )); do
+                    stage=$1
+                    backend=$2
+                    relaxation=$3
+                    configuration=$4
+                    seed=$5
+                    shift 5
+                    attempts=0
+                    log="${stage%.input}.log"
+                    while :; do
+                        args=("$stage")
+                        if [[ "$backend" == CUDA ]]; then args+=(CUDA_device=0); fi
+                        if (( attempts )); then args+=("conf_file=$configuration"); fi
+                        printf 'Starting %s in %s (retry %s)\n' "$stage" "$PWD" "$attempts"
+                        if run_oxdna "${args[@]}" > "$log" 2>&1; then
+                            break
+                        else
+                            status=$?
+                        fi
+                        if [[ -z "$relaxation" ]] || ! is_bond_distance_error "$log" ||
+                                grep -Eiq '(^|[[:space:]])RELEASE:|during the simulation' "$log"; then
+                            printf '%s failed (exit %s); see %s/%s\n' "$stage" "$status" "$PWD" "$log" >&2
+                            exit "$status"
+                        fi
+                        if (( attempts >= max_retries )); then
+                            printf '%s failed to initialize after %s relaxation retries; see %s/%s\n' \
+                                "$stage" "$attempts" "$PWD" "$log" >&2
+                            exit "$status"
+                        fi
+                        attempts=$((attempts + 1))
+                        prefix="${stage%.input}_retry_${attempts}"
+                        recovery_conf="${prefix}_lastconf.dat"
+                        retry_seed=$(( (seed - 1 + attempts) % 2147483647 + 1 ))
+                        printf 'Relaxation retry %s/%s for %s from %s\n' \
+                            "$attempts" "$max_retries" "$stage" "$configuration"
+                        if run_oxdna "$relaxation" CUDA_device=0 steps=1000000 \
+                                "conf_file=$configuration" "lastconf_file=$recovery_conf" \
+                                "trajectory_file=${prefix}_trajectory.dat" "energy_file=${prefix}_energy.dat" \
+                                "seed=$retry_seed" external_forces=false restart_step_counter=true \
+                                > "${prefix}.log" 2>&1; then
+                            if [[ ! -s "$recovery_conf" ]] ||
+                                    grep -Eiq '(^|[[:space:]=])[-+]?(nan|inf(inity)?)([[:space:]]|$)' "$recovery_conf"; then
+                                printf 'Invalid relaxation output for %s; see %s/%s.log\n' \
+                                    "$stage" "$PWD" "$prefix" >&2
+                                exit 1
+                            fi
+                            configuration=$recovery_conf
+                        else
+                            status=$?
+                            printf 'Relaxation retry failed (exit %s); see %s/%s.log\n' \
+                                "$status" "$PWD" "$prefix" >&2
+                            exit "$status"
+                        fi
+                    done
+                done
+                exit 0
+            }
+            ''').lstrip('\n')
+    bash_text = bash_text.replace('__OXDNA_PATH__', quote(Path(oxdna_path).as_posix()))
+    bash_text = bash_text.replace('__CUDA_DEVICE__', quote(str(cuda_device)))
+    bash_text = bash_text.replace('__MAX_RETRIES__', str(max_num_retries))
+
+    for simulation in batch:
+        arguments = [f'{simulation.filename}_Replicate-{simulation.replica_index}']
+        relaxation = ''
+        for stage_name, protocol in simulation.protocol.stages.items():
+            if isinstance(protocol, RelaxationProtocol):
+                relaxation = f'{stage_name}.input'
+            retry_input = relaxation if isinstance(protocol, MDProtocol) else ''
+            arguments.extend((f'{stage_name}.input', protocol.backend, retry_input,
+                              Path(protocol.conf_file).as_posix(), str(protocol.seed)))
+        bash_text += 'run_pipeline ' + ' '.join(quote(argument) for argument in arguments) + ' &\n'
+        bash_text += 'pids+=("$!")\n'
+
+    bash_text += dedent(r'''
+            failed=0
+            for index in "${!pids[@]}"; do
+                if ! wait "${pids[$index]}"; then failed=1; fi
+                unset 'pids[index]'
+            done
+            exit "$failed"
+            ''')
+    return bash_text
 
 
 def _get_no_retry_text(batch, oxdna_path, cuda_device):
