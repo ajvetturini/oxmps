@@ -220,7 +220,7 @@ class RelaxationProtocol(ProtocolStage):
     energy output every 10,000 steps.
 
     The backbone-force parameters modify the bonded potential and do not require an external force file. An optional
-    ``external_forces_file`` can supply additional forces (e.g. mutual trap forces for heavily-strained configs).
+    external_forces_file can supply additional forces (e.g. mutual trap forces for heavily-strained configs).
 
     CUDA particle sorting is disabled when that file is supplied, since oxDNA does not support that combination.
     CUDA uses mixed precision, Verlet lists, and edge-based forces. Note that the CUDA device is not supplied here as
@@ -287,6 +287,71 @@ class RelaxationProtocol(ProtocolStage):
         self.edge_n_forces = 1
         self.cells_auto_optimisation = True
 
-class MDProtocol:
-    def __init__(self, **kwargs):
-        pass
+class MDProtocol(ProtocolStage):
+    """
+    Settings for production MD on CUDA with the full backbone potential
+
+    Defaults here are 1e7 (10,000,000) steps with dt=0.005, the Brownian thermostat, diff_coeff=0.5, and
+    newtonian_steps=53. Trajectory output occurs every 100,000 steps and energy output every 10,000 steps.
+
+    Note that you may want to "stack" multiple MD simulations in parallel (i.e,. simulation 1e8 steps to "get away"
+    from the relaxed configuration and settle into an equilibria followed by another say 5e8 steps of sampling in this
+    minimized state.
+
+    CUDA particle sorting is disabled when that file is supplied, since oxDNA does not support that combination.
+    CUDA uses mixed precision, Verlet lists, and edge-based forces. Note that the CUDA device is not supplied here as
+    that is established during the bash-writing process
+
+    Reference:
+    https://github.com/lorenzo-rovigatti/oxDNA/blob/master/src/Backends/Thermostats/BrownianThermostat.cpp
+    https://github.com/lorenzo-rovigatti/oxDNA/blob/master/src/CUDA/Thermostats/CUDABrownianThermostat.cu
+    """
+
+    def __init__(
+            self,
+            *,
+            steps: int = 10_000_000,
+            dt: float = 0.005,
+            diff_coeff: float = 0.5,
+            newtonian_steps: int = 53,
+            refresh_vel: bool = False,
+            print_conf_interval: int = 100_000,
+            print_energy_every: int = 10_000,
+            **kwargs,
+    ) -> None:
+        for name, value in (
+                ("dt", dt),
+                ("diff_coeff", diff_coeff),
+        ):
+            if isinstance(value, bool) or not isinstance(value, (int, float)):
+                raise TypeError(f"{name} must be a number")
+            if not math.isfinite(value) or value <= 0:
+                raise ValueError(f"{name} must be finite and positive")
+
+        if isinstance(newtonian_steps, bool) or not isinstance(newtonian_steps, int):
+            raise TypeError("newtonian_steps must be an integer")
+        if newtonian_steps <= 0:
+            raise ValueError("newtonian_steps must be positive")
+        if not isinstance(refresh_vel, bool):
+            raise TypeError("refresh_vel must be a boolean")
+
+        super().__init__(
+            steps=steps,
+            print_conf_interval=print_conf_interval,
+            print_energy_every=print_energy_every,
+            **kwargs,
+        )
+
+        self.backend = "CUDA"
+        self.sim_type = "MD"
+        self.thermostat = "brownian"
+        self.dt = dt
+        self.diff_coeff = diff_coeff
+        self.newtonian_steps = newtonian_steps
+        self.refresh_vel = refresh_vel
+        self.backend_precision = "mixed"
+        self.CUDA_list = "verlet"
+        self.CUDA_sort_every = 0 if self.external_forces_file is not None else 10_000
+        self.use_edge = True
+        self.edge_n_forces = 1
+        self.cells_auto_optimisation = True
