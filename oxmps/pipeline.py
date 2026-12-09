@@ -100,6 +100,11 @@ def create_mps_bash(
                 forces_name = f'{stage_name}_{forces_file.name}'
                 copy2(forces_file, temp / forces_name)
                 protocol.external_forces_file = Path(forces_name)
+            if isinstance(protocol, MDProtocol) and protocol.observables_file is not None:
+                observables_file = protocol.observables_file
+                observables_name = f'{stage_name}_observables_{observables_file.name}'
+                copy2(observables_file, temp / observables_name)
+                protocol.observables_file = Path(observables_name)
             protocol.write(temp / f'{stage_name}.input')
 
     # Create individual bash files that accounts for 1) num_parallel_simulations and 2) enabling mps

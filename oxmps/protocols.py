@@ -363,6 +363,7 @@ class MDProtocol(ProtocolStage):
             refresh_vel: bool = False,
             print_conf_interval: int = 100_000,
             print_energy_every: int = 10_000,
+            observables_file: str | Path | None = None,
             **kwargs,
     ) -> None:
         for name, value in (
@@ -397,6 +398,7 @@ class MDProtocol(ProtocolStage):
         self.newtonian_steps = newtonian_steps
         self.max_density_multiplier = max_density_multiplier
         self.refresh_vel = refresh_vel
+        self.observables_file = self._validate_path("observables_file", observables_file)
         self.backend_precision = "mixed"
         self.CUDA_list = "verlet"
         self.CUDA_sort_every = 0 if self.external_forces_file is not None else 10_000

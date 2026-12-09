@@ -1,5 +1,9 @@
 # oxMPS: Running oxDNA in parallel thru MPS service
-This is a small Python package meant to assist the setup of oxDNA scripts for GPU-based simulations.
+This is a Python package meant to enable easy parallelization of large oxDNA systems (e.g., DNA origami) onto GPU resources. This code was released and funded by resources related to the publication below, so if you use this package please cite:
+```
+TODO: Fill in citation
+```
+
 Because oxDNA is not memory-intensive, single GPUs can efficiently host many oxDNA simulations in parallel. The number of simulations to fully saturate a card is going to be card- and nucleotide system-specific, but this package is meant to streamline the simulation setup + running of running parallelized instances of oxDNA simulations. I have only used / verified this code using oxDNA on an Ubuntu 20.04 server with a multi-GPU setup (4x RTX A6000 with 48GB VRAM), and I found that using mps enabled me to more efficiently use these high-memory cards to run multiple simulations in parallel for computational time-savings. 
 
 ## Requirements and Installation
@@ -24,14 +28,14 @@ from pathlib import Path
 
 # Create a shared simulation protocol to use across all simulations.
 # See the oxmps/protocols.py to see the default oxDNA parameters for this protocol below
-# There is also a protocol.add_custom() functionality for further customizations to be made
 protocol = SimulationProtocol(name='min-relax-simulate')
 protocol.add_minimization()
 protocol.add_relaxation()
 
-# Note: if you were attempting to use forces within a simulation, you would
-# need to create the protocol per-simulation to specify paths to the relevent forces files
-protocol.add_simulation()  
+# Note: you can customize the simulation options below and also specify an observalbles_file or external_forces_file
+# HOWEVER, that requires you to create a protocol per-simulation-input and specify the absolute paths to those files 
+# You can also specify an external forces to the relaxation and minimization additions (but not observables)
+protocol.add_simulation(steps=1e8, dt=0.005)  
 
 
 # Read in input oxDNA top and dats
@@ -42,8 +46,6 @@ for file in Path('/path/to/input/top_and_dats').iterdir():
             path_top='/path/to/top',
             protocol=protocol,
             num_seeds=5,  # Specify num independent RNG sims of this input (default=1)
-            use_retries=True,  # Setting this true adds a fallback mechanism for simulations that fail due to nucelotide-to-nucleotide distances subtly exceeding a threshold
-            max_num_retries=3,
             filename=None,  # OPTIONAL, default will be to the shared dat/top name
         )
     )
@@ -54,6 +56,8 @@ create_mps_bash(
     output_directory='/path/to/output',  # Where to store copies of input files + bash script to run
     num_parallel_simulations=5,  # Specify number of simulations to place in parallel, you must determine this as it is oxDNA system and hardward (GPU)-dependent
     cuda_device=0,  # Specify which GPU to place these simulations onto
+    use_retries=True,  # Setting this true adds a fallback mechanism for simulations that fail due to nucelotide-to-nucleotide distances subtly exceeding a threshold
+    max_num_retries=3,
 )
 ```
 
