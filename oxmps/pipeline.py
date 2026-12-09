@@ -1,6 +1,7 @@
 from copy import deepcopy
 from pathlib import Path
 import re
+from shutil import copy2
 import numpy as np
 
 from .protocols import SimulationProtocol
@@ -87,12 +88,13 @@ def create_mps_bash(
         temp.mkdir(parents=True, exist_ok=True)
 
         # Make a copy of the original i.dat / i.top into this temp directory
-        orignal_dat, original_top = i.path_dat, i.path_top
-
+        original_dat, original_top = i.path_dat, i.path_top
+        copy2(original_dat, temp / original_dat.name)
+        copy2(original_top, temp / original_top.name)
 
         # Write protocol files
-        for protocol in i.protocol.stages.values():
-            protocol.write()
+        for stage_name, protocol in i.protocol.stages.items():
+            protocol.write(temp / f'{stage_name}.input')
 
     # Finally, write the bash file that enables mps and provides a single executable file to process all the simulations
     # DO NOT DO THIS YET!!!

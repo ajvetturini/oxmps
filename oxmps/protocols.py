@@ -159,6 +159,34 @@ class ProtocolStage:
         self.topology = top
         self.lastconf_file = lastconf
 
+    def write(self, path: str | Path) -> Path:
+        """ Write this stage's oxDNA input, with output filenames based on the input filename """
+        required = ("seed", "conf_file", "topology", "lastconf_file")
+        if any(not hasattr(self, name) for name in required):
+            raise ValueError("Call add_stage_data before writing a protocol stage")
+
+        path = Path(path)
+        options = vars(self).copy()
+        options["T"] = options.pop("temperature")
+        options["trajectory_file"] = f"{path.stem}_trajectory.dat"
+        options["energy_file"] = f"{path.stem}_energy.dat"
+        options["external_forces"] = self.external_forces_file is not None
+        if self.external_forces_file is not None and self.external_forces_file.suffix.lower() == ".json":
+            options["external_forces_as_JSON"] = True
+
+        lines = []
+        for name, value in options.items():
+            if value is None:
+                continue
+            if isinstance(value, bool):
+                value = str(value).lower()
+            elif isinstance(value, Path):
+                value = value.as_posix()
+            lines.append(f"{name} = {value}")
+
+        path.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
+        return path
+
 
 class MinimizationProtocol(ProtocolStage):
     """
