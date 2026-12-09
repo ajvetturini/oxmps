@@ -1,0 +1,13 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "oxmps"
+version = "0.1.0"
+description = "Setup parallel oxDNA simulations that are executed using nvidia MPS"
+readme = "README.md"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["oxmps*"]

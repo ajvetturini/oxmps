@@ -1,0 +1,57 @@
+from pathlib import Path
+import re
+
+from .protocols import SimulationProtocol
+
+class SimulationInput:
+    """ A simulation input simply connects an input oxDNA topology / dat file with a specified simulation protocol
+    and also accounts for the number of independent seeds to run for that simulation.
+    """
+    def __init__(self,
+                 path_dat: str | Path,
+                 path_top: str | Path,
+                 protocol: SimulationProtocol,
+                 num_seeds: int = 1,
+                 filename: str | None = None,
+                 ):
+        self.path_dat = Path(path_dat).resolve()
+        self.path_top = Path(path_top).resolve()
+        self.protocol = protocol
+
+        assert isinstance(num_seeds, int) and num_seeds >= 1, 'ERROR: num_seeds must be a positive integer'
+        self.num_seeds = num_seeds
+        if filename is None:
+            self.filename = self.path_dat.name
+        else:
+            self.filename = self._sanitize_filename(filename)
+
+    @staticmethod
+    def _sanitize_filename(filename: str) -> str:
+        base_name = Path(filename).name
+
+        sanitized = re.sub(r'[^a-zA-Z0-9_.-]', '_', base_name)
+        sanitized = sanitized.strip('. ')
+
+        if not sanitized:
+            raise ValueError(f"Invalid filename provided: {filename!r}")
+
+        return sanitized
+
+def create_mps_bash(
+        simulation_inputs: list[SimulationInput],
+        output_directory: str | Path,
+        oxdna_executable_path: str | Path,
+        num_parallel_simulations: int = 1,
+        cuda_device: int = 0,
+):
+    """ This is the main method of this package which creates the bash file that converts the SimulationInputs into
+    the properly-configured directory structure for an mps-enabled oxDNA simulation on a single GPU.
+
+    simulation_inputs: list[SimulationInput]: List of the input dat / top files + the simulation protocol parameters
+        to use for creating the simulation directory files
+    output_directory: str | Path: Directory where the bash and simulation files will be created
+    oxdna_executable_path: str | Path: Path to the oxDNA executable (you must have previously installed oxDNA)
+    num_parallel_simulations: int: Number of parallel simulations to run on the single GPU
+    cuda_device: int: CUDA device to run the simulation on
+    """
+    pass
