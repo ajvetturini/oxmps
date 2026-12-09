@@ -31,10 +31,7 @@ protocol.add_relaxation()
 
 # Note: if you were attempting to use forces within a simulation, you would
 # need to create the protocol per-simulation to specify paths to the relevent forces files
-protocol.add_simulation(
-    use_retries=True,  # Sometimes a distance-to-distance error prevents a simulation from starting up from a very-close-to-relaxed structure. Setting this true adds a fallback mechanism to due short relaxation perturbations to inch the system into a proper input state for simulation
-    max_num_retries=5,
-)  
+protocol.add_simulation()  
 
 
 # Read in input oxDNA top and dats
@@ -45,6 +42,8 @@ for file in Path('/path/to/input/top_and_dats').iterdir():
             path_top='/path/to/top',
             protocol=protocol,
             num_seeds=5,  # Specify num independent RNG sims of this input (default=1)
+            use_retries=True,  # Setting this true adds a fallback mechanism for simulations that fail due to nucelotide-to-nucleotide distances subtly exceeding a threshold
+            max_num_retries=3,
             filename=None,  # OPTIONAL, default will be to the shared dat/top name
         )
     )

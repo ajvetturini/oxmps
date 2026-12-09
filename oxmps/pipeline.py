@@ -6,6 +6,12 @@ from .protocols import SimulationProtocol
 class SimulationInput:
     """ A simulation input simply connects an input oxDNA topology / dat file with a specified simulation protocol
     and also accounts for the number of independent seeds to run for that simulation.
+
+    Note that the use_retries / max_num_retries is used for the simulation-stage protocols. Sometimes, the MD simulation
+    fails to start due to the nucleotide-to-nucleotide distance being subtly over an allowed threshold. A simple way
+    to get around this is thru a quicky (i.e., ~500K step) backbone-enforced relaxation which is the default used here.
+    Obviously, if you have an exotic SimulationProtocol defined, then use_retries might not be as-useful (and moreso it
+    helps me).
     """
     def __init__(self,
                  path_dat: str | Path,
@@ -13,10 +19,14 @@ class SimulationInput:
                  protocol: SimulationProtocol,
                  num_seeds: int = 1,
                  filename: str | None = None,
+                 use_retries: bool = True,
+                 max_num_retries: int = 3,
                  ):
         self.path_dat = Path(path_dat).resolve()
         self.path_top = Path(path_top).resolve()
         self.protocol = protocol
+        self.use_retries = use_retries
+        self.max_num_retries = max_num_retries
 
         assert isinstance(num_seeds, int) and num_seeds >= 1, 'ERROR: num_seeds must be a positive integer'
         self.num_seeds = num_seeds

@@ -1,3 +1,7 @@
+import math
+from pathlib import Path
+import re
+
 
 
 class SimulationProtocol:
@@ -19,7 +23,135 @@ class SimulationProtocol:
         self._add(MDProtocol(**kwargs))
 
 
-class MinimizationProtocol:
+class ProtocolStage:
+    """
+    These are the common stage inputs for minimization, relaxation, or MD protocols to keep information properly
+    segmented. Temperature can accept simulation units, kelvin, or celsius. Salt concentration is in molar and is
+    only used by models like DNA2 or DNA3.
+
+    I have pre-selected the starting choices below, but they are by no means a universal default. I have selected to
+    use the DNA2 model at 20C with 1 M salt and a fresh step counter (i.e., not continuing simulations).
+
+    Reference:
+    https://github.com/lorenzo-rovigatti/oxDNA/blob/master/input_options.md
+    https://lorenzo-rovigatti.github.io/oxDNA/input.html
+    """
+
+    def __init__(
+            self,
+            *,
+            steps: int,
+            temperature: float | str = "20C",
+            interaction_type: str = "DNA2",
+            salt_concentration: float = 1.0,
+            use_average_seq: bool = True,
+            seq_dep_file: str | Path | None = None,
+            restart_step_counter: bool = True,
+            time_scale: str = "linear",
+            print_conf_interval: int = 100_000,
+            print_conf_ppc: int | None = None,
+            print_energy_every: int = 1_000,
+            verlet_skin: float = 0.2,
+            external_forces_file: str | Path | None = None,
+    ):
+        for name, value in (
+                ("steps", steps),
+                ("print_conf_interval", print_conf_interval),
+                ("print_energy_every", print_energy_every),
+        ):
+            if isinstance(value, bool) or not isinstance(value, int):
+                raise TypeError(f"{name} must be an integer")
+            minimum = 0 if name == "print_energy_every" else 1
+            if value < minimum:
+                raise ValueError(f"{name} must be >= {minimum}")
+
+        for name, value in (
+                ("salt_concentration", salt_concentration),
+                ("verlet_skin", verlet_skin),
+        ):
+            if isinstance(value, bool) or not isinstance(value, (int, float)):
+                raise TypeError(f"{name} must be a number")
+            if not math.isfinite(value) or value <= 0:
+                raise ValueError(f"{name} must be finite and positive")
+
+        for name, value in (
+                ("use_average_seq", use_average_seq),
+                ("restart_step_counter", restart_step_counter),
+        ):
+            if not isinstance(value, bool):
+                raise TypeError(f"{name} must be a boolean")
+
+        self._validate_temperature(temperature)
+
+        if not isinstance(interaction_type, str):
+            raise TypeError("interaction_type must be a string")
+
+        if re.fullmatch(r"[A-Za-z0-9_]+", interaction_type) is None:
+            raise ValueError("interaction_type must be a nonempty model name")
+
+        if not isinstance(time_scale, str):
+            raise TypeError("time_scale must be a string")
+
+        if time_scale not in ("linear", "log_lin"):
+            raise ValueError("time_scale must be 'linear' or 'log_lin'")
+
+        if print_conf_ppc is not None:
+            if isinstance(print_conf_ppc, bool) or not isinstance(print_conf_ppc, int):
+                raise TypeError("print_conf_ppc must be an integer")
+            if print_conf_ppc <= 0:
+                raise ValueError("print_conf_ppc must be positive")
+
+        if time_scale == "log_lin" and print_conf_ppc is None:
+            raise ValueError("print_conf_ppc is required when time_scale='log_lin'")
+
+        seq_dep_file = self._validate_path("seq_dep_file", seq_dep_file)
+        external_forces_file = self._validate_path("external_forces_file", external_forces_file)
+        if not use_average_seq and seq_dep_file is None:
+            raise ValueError("seq_dep_file is required when use_average_seq=False")
+
+        self.steps = steps
+        self.temperature = temperature
+        self.interaction_type = interaction_type
+        self.salt_concentration = salt_concentration
+        self.use_average_seq = use_average_seq
+        self.seq_dep_file = seq_dep_file
+        self.restart_step_counter = restart_step_counter
+        self.time_scale = time_scale
+        self.print_conf_interval = print_conf_interval
+        self.print_conf_ppc = print_conf_ppc
+        self.print_energy_every = print_energy_every
+        self.verlet_skin = verlet_skin
+        self.external_forces_file = external_forces_file
+
+    @staticmethod
+    def _validate_temperature(temperature: float | str) -> None:
+        if isinstance(temperature, bool) or not isinstance(temperature, (int, float, str)):
+            raise TypeError("temperature must be a number or an oxDNA temperature string")
+
+        match = re.fullmatch(
+            r"([+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?)\s*([cCkK]?)",
+            str(temperature).strip(),
+        )
+        if match is None:
+            raise ValueError("temperature must use simulation units, kelvin (e.g. '300K'), or celsius (e.g. '20C')")
+
+        value = float(match.group(1))
+        minimum = -273.15 if match.group(2).lower() == "c" else 0
+        if not math.isfinite(value) or value <= minimum:
+            raise ValueError("temperature must be finite and above absolute zero")
+
+    @staticmethod
+    def _validate_path(name: str, value: str | Path | None) -> Path | None:
+        if value is None:
+            return None
+        if not isinstance(value, (str, Path)):
+            raise TypeError(f"{name} must be a string or Path")
+        if isinstance(value, str) and not value.strip():
+            raise ValueError(f"{name} must not be empty")
+        return Path(value)
+
+
+class MinimizationProtocol(ProtocolStage):
     def __init__(self, **kwargs):
         pass
 
