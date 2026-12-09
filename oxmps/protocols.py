@@ -152,11 +152,12 @@ class ProtocolStage:
             raise ValueError(f"{name} must not be empty")
         return Path(value)
 
-    def add_stage_data(self, seed, dat, top):
+    def add_stage_data(self, seed, dat, top, lastconf):
         """ This is the data that is simulation-specific and is added in when the mps_bash file is written """
         self.seed = seed
         self.conf_file = dat
         self.topology = top
+        self.lastconf_file = lastconf
 
 
 class MinimizationProtocol(ProtocolStage):

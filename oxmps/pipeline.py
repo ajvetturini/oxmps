@@ -1,3 +1,4 @@
+from copy import deepcopy
 from pathlib import Path
 import re
 import numpy as np
@@ -48,6 +49,11 @@ class SimulationInput:
 
         return sanitized
 
+    def set_replica_data(self, input_index, replica_index):
+        self.input_index = input_index
+        self.replica_index = replica_index
+
+
 def create_mps_bash(
         simulation_inputs: list[SimulationInput],
         output_directory: str | Path,
@@ -65,30 +71,65 @@ def create_mps_bash(
     oxdna_executable_path: str | Path: Path to the oxDNA executable (you must have previously installed oxDNA)
     num_parallel_simulations: int: Number of parallel simulations to run on the single GPU
     cuda_device: int: CUDA device to run the simulation on
+    rng_seed: int: Master seed used to reproducibly allocate individual oxDNA seeds.
+        Reproducing the allocation also requires the same input and stage order.
     """
     # First collect all the simulations
     generator = np.random.default_rng(rng_seed)
     expanded_inputs = _expand_simulation_inputs(simulation_inputs, generator)
-    pass
 
-def _expand_simulation_inputs(simulation_inputs: list[SimulationInput], rng: np.random.Generator):
-    """ Expands the simulation inputs based on the RNG seed (and generates / assigns RNG seeds here) """
+    # Next, create the output folder structure for each of these simulations (and locally write their sim protocols)
+    output = Path(output_directory).resolve()
+    output.mkdir(parents=True, exist_ok=True)
+    for i in expanded_inputs:
+        dir_name = f'{i.filename}_Replicate-{i.replica_index}'
+        temp = output / dir_name
+        temp.mkdir(parents=True, exist_ok=True)
+
+        # Make a copy of the original i.dat / i.top into this temp directory
+        orignal_dat, original_top = i.path_dat, i.path_top
+
+
+        # Write protocol files
+        for protocol in i.protocol.stages.values():
+            protocol.write()
+
+    # Finally, write the bash file that enables mps and provides a single executable file to process all the simulations
+    # DO NOT DO THIS YET!!!
+
+def _expand_simulation_inputs(simulation_inputs: list[SimulationInput], rng: np.random.Generator) -> list[SimulationInput]:
+    """
+    Expands the simulation inputs based on the specified number of independent RNG seeds. This will return a list of
+    the total number of simulations that need to be distributed over the specified CUDA device.
+    """
     all_inputs = []
+    used_seeds = set()
+    max_seed = 2**31 - 1
 
-    for sim in simulation_inputs:
-        for _ in range(sim.num_seeds):
-            for step, protocol in sim.protocol.stages.items():
-                new_seed = int(rng.integers(0, 2**32))  # Generate new RNG seed
+    for input_index, sim in enumerate(simulation_inputs, start=1):
+        if not sim.protocol.stages:
+            raise ValueError(f"Simulation input {sim.filename!r} has no protocol stages")
+        for replica_index in range(1, sim.num_seeds + 1):
+            replica = deepcopy(sim)
+            replica.num_seeds = 1
+            replica.set_replica_data(input_index, replica_index)
 
-                if '1' in step:
-                    input_dat = sim.path_dat
-                    input_top = sim.path_top
-                else:
-                    # After the first step (i.e., likely a minimize), we need to use lastconf_file used by the
-                    pass
+            input_dat = sim.path_dat.name
+            input_top = sim.path_top.name
 
+            for step, protocol in replica.protocol.stages.items():
+                new_seed = int(rng.integers(1, max_seed + 1))
+                while new_seed in used_seeds:
+                    new_seed = int(rng.integers(1, max_seed + 1))
+                used_seeds.add(new_seed)
                 protocol.add_stage_data(
                     seed=new_seed,
-                    dat_name=sim.path_dat,
-                    top_name=sim.path_top,
+                    dat=input_dat,
+                    top=input_top,
+                    lastconf = f"{step}_lastconf.dat"
                 )
+                input_dat = protocol.lastconf_file
+
+            all_inputs.append(replica)
+
+    return all_inputs
