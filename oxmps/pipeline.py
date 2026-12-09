@@ -2,6 +2,9 @@ from copy import deepcopy
 from pathlib import Path
 import re
 from shutil import copy2
+from shlex import quote
+from textwrap import dedent
+
 import numpy as np
 
 from .protocols import SimulationProtocol
@@ -102,13 +105,22 @@ def create_mps_bash(
 
     # Create individual bash files that accounts for 1) num_parallel_simulations and 2) enabling mps
     simulation_batches = [expanded_inputs[i:i + num_parallel_simulations] for i in range(0, len(expanded_inputs), num_parallel_simulations)]
-    for batch in simulation_batches:
-        pass
+    bash_names = []
+    for i, batch in enumerate(simulation_batches):
+        bash_names.append(_write_mps_batch(i, output, batch, oxdna_executable_path, cuda_device))
 
     # Finally, write the final top-level bash file that calls the individual bash scripts which properly segmented the
     # simulations into parallelized versions
-    # DO NOT DO THIS YET
-    print('f')
+    run_all = 'run_all_simulations.sh'
+    run_all_path = output / run_all
+
+    lines = ["#!/usr/bin/env bash"]
+    for name in bash_names:
+        lines.append(f'bash "{name}"')
+
+    final_text = "\n".join(lines) + "\n"
+    run_all_path.write_text(final_text, encoding="utf-8", newline="\n")
+
 
 def _expand_simulation_inputs(simulation_inputs: list[SimulationInput], rng: np.random.Generator) -> list[SimulationInput]:
     """
@@ -146,3 +158,109 @@ def _expand_simulation_inputs(simulation_inputs: list[SimulationInput], rng: np.
             all_inputs.append(replica)
 
     return all_inputs
+
+def _write_mps_batch(ct, output, batch, oxdna_path, cuda_device):
+    """ Writes a bash file that runs the full pipeline of the designs belonging to the specified batch. This is placed
+    onto the CUDA device specified. """
+    bash_text = dedent(r'''
+        #!/usr/bin/env bash
+        set -euo pipefail
+        OXDNA_BIN=$(command -v __OXDNA_PATH__)
+        [[ "$OXDNA_BIN" == /* ]] || OXDNA_BIN="$PWD/$OXDNA_BIN"
+        command -v nvidia-cuda-mps-control >/dev/null
+        cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
+        export OMP_NUM_THREADS=${OMP_NUM_THREADS:-1}
+        export CUDA_VISIBLE_DEVICES=__CUDA_DEVICE__
+        pids=()
+        mps_started=0
+        cleanup() {
+            status=$?
+            trap - EXIT INT TERM
+            for pid in "${pids[@]}"; do kill -TERM "$pid" 2>/dev/null || true; done
+            for pid in "${pids[@]}"; do wait "$pid" 2>/dev/null || true; done
+            if (( mps_started )); then
+                printf 'quit\n' | nvidia-cuda-mps-control >/dev/null 2>&1 || true
+            fi
+            exit "$status"
+        }
+        trap cleanup EXIT
+        trap 'exit 130' INT
+        trap 'exit 143' TERM
+        mps_root=$(mktemp -d /tmp/oxmps.XXXXXX)
+        export CUDA_MPS_PIPE_DIRECTORY="$mps_root/pipe"
+        export CUDA_MPS_LOG_DIRECTORY="$mps_root/log"
+        mkdir -p "$CUDA_MPS_PIPE_DIRECTORY" "$CUDA_MPS_LOG_DIRECTORY"
+        nvidia-cuda-mps-control -d
+        mps_started=1
+        ready=0
+        for attempt in {1..50}; do
+            if printf 'get_server_list\n' | nvidia-cuda-mps-control >/dev/null 2>&1; then
+                ready=1
+                break
+            fi
+            sleep 0.1
+        done
+        (( ready )) || { echo "MPS did not start; see $CUDA_MPS_LOG_DIRECTORY" >&2; exit 1; }
+        unset CUDA_VISIBLE_DEVICES
+
+        run_pipeline() {
+            local directory=$1
+            shift
+            local child="" stage backend status
+            local -a args
+            cleanup_pipeline() {
+                if [[ -n "$child" ]]; then
+                    kill -TERM "$child" 2>/dev/null || true
+                    wait "$child" 2>/dev/null || true
+                fi
+            }
+            trap cleanup_pipeline EXIT
+            trap 'exit 130' INT
+            trap 'exit 143' TERM
+            cd -- "$directory"
+            while (( $# )); do
+                stage=$1
+                backend=$2
+                shift 2
+                args=("$stage")
+                if [[ "$backend" == CUDA ]]; then args+=(CUDA_device=0); fi
+                printf 'Starting %s in %s\n' "$stage" "$PWD"
+                "$OXDNA_BIN" "${args[@]}" > "${stage%.input}.log" 2>&1 &
+                child=$!
+                if wait "$child"; then
+                    child=""
+                else
+                    status=$?
+                    child=""
+                    printf '%s failed (exit %s); see %s/%s.log\n' "$stage" "$status" "$PWD" "${stage%.input}" >&2
+                    exit "$status"
+                fi
+            done
+            exit 0
+        }
+        ''').lstrip('\n')
+    bash_text = bash_text.replace('__OXDNA_PATH__', quote(Path(oxdna_path).as_posix()))
+    bash_text = bash_text.replace('__CUDA_DEVICE__', quote(str(cuda_device)))
+
+    for simulation in batch:
+        arguments = [f'{simulation.filename}_Replicate-{simulation.replica_index}']
+        for stage_name, protocol in simulation.protocol.stages.items():
+            arguments.extend((f'{stage_name}.input', protocol.backend))
+        bash_text += 'run_pipeline ' + ' '.join(quote(argument) for argument in arguments) + ' &\n'
+        bash_text += 'pids+=("$!")\n'
+
+    bash_text += dedent(r'''
+        failed=0
+        for index in "${!pids[@]}"; do
+            if ! wait "${pids[$index]}"; then failed=1; fi
+            unset 'pids[index]'
+        done
+        exit "$failed"
+        ''')
+
+    # Write this individual bash file out
+    batch_name = f'mps_batch_{ct}.sh'
+    batch_bash = output / batch_name
+    batch_bash.write_text(bash_text, encoding="utf-8", newline="\n")
+
+    return batch_name
