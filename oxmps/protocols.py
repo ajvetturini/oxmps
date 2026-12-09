@@ -3,24 +3,26 @@ from pathlib import Path
 import re
 
 
-
 class SimulationProtocol:
     def __init__(self, name):
         self.name = name
-        self.protocol = []
+        self.protocol = {}
+        self._ct = 1
 
-    def _add(self, protocol):
+    def _add(self, protocol, sim_type):
         """ Adds a protocol to the simulation pipeline """
-        self.protocol.append(protocol)
+        name = f'{self._ct}_{sim_type}'
+        self.protocol[name] = protocol
+        self._ct += 1
 
-    def add_minimization(self, **kwargs):
-        self._add(MinimizationProtocol(**kwargs))
+    def add_minimization(self, sim_name: str='minimize', **kwargs):
+        self._add(MinimizationProtocol(**kwargs), sim_name)
 
-    def add_relaxation(self, **kwargs):
-        self._add(RelaxationProtocol(**kwargs))
+    def add_relaxation(self, sim_name: str='relax', **kwargs):
+        self._add(RelaxationProtocol(**kwargs), sim_name)
 
-    def add_simulation(self, **kwargs):
-        self._add(MDProtocol(**kwargs))
+    def add_simulation(self, sim_name: str='simulation', **kwargs):
+        self._add(MDProtocol(**kwargs), sim_name)
 
 
 class ProtocolStage:
@@ -149,7 +151,6 @@ class ProtocolStage:
         if isinstance(value, str) and not value.strip():
             raise ValueError(f"{name} must not be empty")
         return Path(value)
-
 
 class MinimizationProtocol(ProtocolStage):
     """
