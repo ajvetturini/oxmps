@@ -37,6 +37,6 @@ create_mps_bash(
     simulation_inputs=inputs,
     oxdna_executable_path='/path/to/oxdna',
     output_directory='output_files',  # Where to store copies of input files + bash script to run
-    num_parallel_simulations=5,  # Specify number of simulations to place in parallel, you must determine this as it is oxDNA system and hardward (GPU)-dependent
+    num_parallel_simulations=1,  # Specify number of simulations to place in parallel, you must determine this as it is oxDNA system and hardward (GPU)-dependent
     cuda_device=0,  # Specify which GPU to place these simulations onto
 )

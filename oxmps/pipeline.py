@@ -87,17 +87,28 @@ def create_mps_bash(
         temp = output / dir_name
         temp.mkdir(parents=True, exist_ok=True)
 
-        # Make a copy of the original i.dat / i.top into this temp directory
+        # Write protocol files
         original_dat, original_top = i.path_dat, i.path_top
         copy2(original_dat, temp / original_dat.name)
         copy2(original_top, temp / original_top.name)
 
-        # Write protocol files
         for stage_name, protocol in i.protocol.stages.items():
+            if protocol.external_forces_file is not None:
+                forces_file = protocol.external_forces_file
+                forces_name = f'{stage_name}_{forces_file.name}'
+                copy2(forces_file, temp / forces_name)
+                protocol.external_forces_file = Path(forces_name)
             protocol.write(temp / f'{stage_name}.input')
 
-    # Finally, write the bash file that enables mps and provides a single executable file to process all the simulations
-    # DO NOT DO THIS YET!!!
+    # Create individual bash files that accounts for 1) num_parallel_simulations and 2) enabling mps
+    simulation_batches = [expanded_inputs[i:i + num_parallel_simulations] for i in range(0, len(expanded_inputs), num_parallel_simulations)]
+    for batch in simulation_batches:
+        pass
+
+    # Finally, write the final top-level bash file that calls the individual bash scripts which properly segmented the
+    # simulations into parallelized versions
+    # DO NOT DO THIS YET
+    print('f')
 
 def _expand_simulation_inputs(simulation_inputs: list[SimulationInput], rng: np.random.Generator) -> list[SimulationInput]:
     """
