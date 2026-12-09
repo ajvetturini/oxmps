@@ -27,7 +27,7 @@ def run_benchmark(
 
     output = Path(output_directory).resolve() / f'parallel_{num_parallel}'
     protocol = SimulationProtocol('sim-benchmark')
-    protocol.add_simulation(steps=steps)  # Sim parameters don't matter as much, this should ~scale linearly
+    protocol.add_simulation(steps=steps, print_conf_interval=250_000)  # Sim parameters don't matter as much, this should ~scale linearly
 
     create_mps_bash(
         simulation_inputs=[SimulationInput(path_dat, path_top, protocol, num_seeds=num_parallel)],
