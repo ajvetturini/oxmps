@@ -220,7 +220,10 @@ class RelaxationProtocol(ProtocolStage):
     energy output every 10,000 steps.
 
     The backbone-force parameters modify the bonded potential and do not require an external force file. An optional
-    external_forces_file can supply additional forces (e.g. mutual trap forces for heavily-strained configs).
+    external_forces_file can supply additional forces (e.g. mutual trap forces for heavily-strained configs). Another
+    optional feature is the max_density_multiplier which allocates more memory to the data structures used to manage
+    cell lists on CUDA. It can be necessary to increase this number in large boxes / those with large local densities
+    of nucleotides.
 
     CUDA particle sorting is disabled when that file is supplied, since oxDNA does not support that combination.
     CUDA uses mixed precision, Verlet lists, and edge-based forces. Note that the CUDA device is not supplied here as
@@ -241,6 +244,7 @@ class RelaxationProtocol(ProtocolStage):
             newtonian_steps: int = 1,
             max_backbone_force: float = 5.0,
             max_backbone_force_far: float = 10.0,
+            max_density_multiplier: float = 1.0,
             refresh_vel: bool = True,
             print_conf_interval: int = 100_000,
             print_energy_every: int = 10_000,
@@ -251,6 +255,7 @@ class RelaxationProtocol(ProtocolStage):
                 ("diff_coeff", diff_coeff),
                 ("max_backbone_force", max_backbone_force),
                 ("max_backbone_force_far", max_backbone_force_far),
+                ("max_density_multiplier", max_density_multiplier),
         ):
             if isinstance(value, bool) or not isinstance(value, (int, float)):
                 raise TypeError(f"{name} must be a number")
@@ -279,6 +284,7 @@ class RelaxationProtocol(ProtocolStage):
         self.newtonian_steps = newtonian_steps
         self.max_backbone_force = max_backbone_force
         self.max_backbone_force_far = max_backbone_force_far
+        self.max_density_multiplier = max_density_multiplier
         self.refresh_vel = refresh_vel
         self.backend_precision = "mixed"
         self.CUDA_list = "verlet"
@@ -296,7 +302,9 @@ class MDProtocol(ProtocolStage):
 
     Note that you may want to "stack" multiple MD simulations in parallel (i.e,. simulation 1e8 steps to "get away"
     from the relaxed configuration and settle into an equilibria followed by another say 5e8 steps of sampling in this
-    minimized state.
+    minimized state. Another feature is the max_density_multiplier which allocates more memory to the data structures
+    used to manage cell lists on CUDA. It can be necessary to increase this number in large boxes / those with large
+    local densities of nucleotides.
 
     CUDA particle sorting is disabled when that file is supplied, since oxDNA does not support that combination.
     CUDA uses mixed precision, Verlet lists, and edge-based forces. Note that the CUDA device is not supplied here as
@@ -314,6 +322,7 @@ class MDProtocol(ProtocolStage):
             dt: float = 0.005,
             diff_coeff: float = 0.5,
             newtonian_steps: int = 53,
+            max_density_multiplier: float = 1.0,
             refresh_vel: bool = False,
             print_conf_interval: int = 100_000,
             print_energy_every: int = 10_000,
@@ -322,6 +331,7 @@ class MDProtocol(ProtocolStage):
         for name, value in (
                 ("dt", dt),
                 ("diff_coeff", diff_coeff),
+                ("max_density_multiplier", max_density_multiplier),
         ):
             if isinstance(value, bool) or not isinstance(value, (int, float)):
                 raise TypeError(f"{name} must be a number")
@@ -348,6 +358,7 @@ class MDProtocol(ProtocolStage):
         self.dt = dt
         self.diff_coeff = diff_coeff
         self.newtonian_steps = newtonian_steps
+        self.max_density_multiplier = max_density_multiplier
         self.refresh_vel = refresh_vel
         self.backend_precision = "mixed"
         self.CUDA_list = "verlet"
