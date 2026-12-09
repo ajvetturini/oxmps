@@ -11,28 +11,17 @@ from .protocols import SimulationProtocol
 
 class SimulationInput:
     """ A simulation input simply connects an input oxDNA topology / dat file with a specified simulation protocol
-    and also accounts for the number of independent seeds to run for that simulation.
-
-    Note that the use_retries / max_num_retries is used for the simulation-stage protocols. Sometimes, the MD simulation
-    fails to start due to the nucleotide-to-nucleotide distance being subtly over an allowed threshold. A simple way
-    to get around this is thru a quicky (i.e., ~500K step) backbone-enforced relaxation which is the default used here.
-    Obviously, if you have an exotic SimulationProtocol defined, then use_retries might not be as-useful (and moreso it
-    helps me).
-    """
+    and also accounts for the number of independent seeds to run for that simulation. """
     def __init__(self,
                  path_dat: str | Path,
                  path_top: str | Path,
                  protocol: SimulationProtocol,
                  num_seeds: int = 1,
                  filename: str | None = None,
-                 use_retries: bool = True,
-                 max_num_retries: int = 3,
                  ):
         self.path_dat = Path(path_dat).resolve()
         self.path_top = Path(path_top).resolve()
         self.protocol = protocol
-        self.use_retries = use_retries
-        self.max_num_retries = max_num_retries
 
         assert isinstance(num_seeds, int) and num_seeds >= 1, 'ERROR: num_seeds must be a positive integer'
         self.num_seeds = num_seeds
@@ -65,6 +54,8 @@ def create_mps_bash(
         num_parallel_simulations: int = 1,
         cuda_device: int = 0,
         rng_seed: int = 8,
+        use_retries: bool = False,
+        max_num_retries: int = 3,  # Only used when use_retries == True
 ):
     """ This is the main method of this package which creates the bash file that converts the SimulationInputs into
     the properly-configured directory structure for an mps-enabled oxDNA simulation on a single GPU.
@@ -77,6 +68,14 @@ def create_mps_bash(
     cuda_device: int: CUDA device to run the simulation on
     rng_seed: int: Master seed used to reproducibly allocate individual oxDNA seeds.
         Reproducing the allocation also requires the same input and stage order.
+
+    Note that the use_retries / max_num_retries is used for the simulation-stage protocols. Sometimes, the MD simulation
+    fails to start due to the nucleotide-to-nucleotide distance being subtly over an allowed threshold. A simple way
+    to get around this is thru a quick (i.e., ~500K step) backbone-enforced relaxation (using the input of the
+    post-relaxation stage configuration). Overall, this is probably specific to my system, but the relaxation gets to
+    a quality state **most** of the time, with sparing (~1/40-50ish) where another quick relaxation was needed to get
+    the state to pass the MD simulation checks. Obviously, if you have an exotic SimulationProtocol defined, then
+    use_retries might not be as-useful (and moreso it helps me).
     """
     # First collect all the simulations
     generator = np.random.default_rng(rng_seed)
@@ -107,7 +106,8 @@ def create_mps_bash(
     simulation_batches = [expanded_inputs[i:i + num_parallel_simulations] for i in range(0, len(expanded_inputs), num_parallel_simulations)]
     bash_names = []
     for i, batch in enumerate(simulation_batches):
-        bash_names.append(_write_mps_batch(i, output, batch, oxdna_executable_path, cuda_device))
+        bash_names.append(_write_mps_batch(i, output, batch, oxdna_executable_path, cuda_device, use_retries,
+                                           max_num_retries))
 
     # Finally, write the final top-level bash file that calls the individual bash scripts which properly segmented the
     # simulations into parallelized versions
@@ -159,86 +159,112 @@ def _expand_simulation_inputs(simulation_inputs: list[SimulationInput], rng: np.
 
     return all_inputs
 
-def _write_mps_batch(ct, output, batch, oxdna_path, cuda_device):
+def _write_mps_batch(ct, output, batch, oxdna_path, cuda_device, use_retries, max_num_retries):
     """ Writes a bash file that runs the full pipeline of the designs belonging to the specified batch. This is placed
     onto the CUDA device specified. """
-    bash_text = dedent(r'''
-        #!/usr/bin/env bash
-        set -euo pipefail
-        OXDNA_BIN=$(command -v __OXDNA_PATH__)
-        [[ "$OXDNA_BIN" == /* ]] || OXDNA_BIN="$PWD/$OXDNA_BIN"
-        command -v nvidia-cuda-mps-control >/dev/null
-        cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
-        export OMP_NUM_THREADS=${OMP_NUM_THREADS:-1}
-        export CUDA_VISIBLE_DEVICES=__CUDA_DEVICE__
-        pids=()
-        mps_started=0
-        cleanup() {
-            status=$?
-            trap - EXIT INT TERM
-            for pid in "${pids[@]}"; do kill -TERM "$pid" 2>/dev/null || true; done
-            for pid in "${pids[@]}"; do wait "$pid" 2>/dev/null || true; done
-            if (( mps_started )); then
-                printf 'quit\n' | nvidia-cuda-mps-control >/dev/null 2>&1 || true
-            fi
-            exit "$status"
-        }
-        trap cleanup EXIT
-        trap 'exit 130' INT
-        trap 'exit 143' TERM
-        mps_root=$(mktemp -d /tmp/oxmps.XXXXXX)
-        export CUDA_MPS_PIPE_DIRECTORY="$mps_root/pipe"
-        export CUDA_MPS_LOG_DIRECTORY="$mps_root/log"
-        mkdir -p "$CUDA_MPS_PIPE_DIRECTORY" "$CUDA_MPS_LOG_DIRECTORY"
-        nvidia-cuda-mps-control -d
-        mps_started=1
-        ready=0
-        for attempt in {1..50}; do
-            if printf 'get_server_list\n' | nvidia-cuda-mps-control >/dev/null 2>&1; then
-                ready=1
-                break
-            fi
-            sleep 0.1
-        done
-        (( ready )) || { echo "MPS did not start; see $CUDA_MPS_LOG_DIRECTORY" >&2; exit 1; }
-        unset CUDA_VISIBLE_DEVICES
 
-        run_pipeline() {
-            local directory=$1
-            shift
-            local child="" stage backend status
-            local -a args
-            cleanup_pipeline() {
-                if [[ -n "$child" ]]; then
-                    kill -TERM "$child" 2>/dev/null || true
-                    wait "$child" 2>/dev/null || true
+    if use_retries:
+        bash_text = _get_retry_text(batch, oxdna_path, cuda_device, max_num_retries)
+    else:
+        bash_text = _get_no_retry_text(batch, oxdna_path, cuda_device)
+
+    # Write this individual bash file out
+    batch_name = f'mps_batch_{ct}.sh'
+    batch_bash = output / batch_name
+    batch_bash.write_text(bash_text, encoding="utf-8", newline="\n")
+
+    return batch_name
+def _get_retry_text(batch, oxdna_path, cuda_device, max_num_retries):
+    """ This is the mps-enabled bash text for running the specified protocol WITH attempts for retries.
+    Overall, this functionality is likely specific to my systems, but i have found that between relaxation
+    and simulation there is a somewhat frequent occurence of failure due to a distance between nucleotide failure. To
+    overcome this, I continue with a repeated relaxation of the most-recent relaxation configuration (up until
+    max_num_retries). This repeat is a short relaxation (1e6 steps) but typically corrects the input to simulation.
+    """
+    pass
+
+
+def _get_no_retry_text(batch, oxdna_path, cuda_device):
+    """ This is the mps-enabled bash text for running the specified protocol WITHOUT any attempt for retries.
+    Overall, that thread of the parallelized batch will end (due to the simulation failure) while the others continue.
+    """
+    bash_text = dedent(r'''
+            #!/usr/bin/env bash
+            set -euo pipefail
+            OXDNA_BIN=$(command -v __OXDNA_PATH__)
+            [[ "$OXDNA_BIN" == /* ]] || OXDNA_BIN="$PWD/$OXDNA_BIN"
+            command -v nvidia-cuda-mps-control >/dev/null
+            cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
+            export OMP_NUM_THREADS=${OMP_NUM_THREADS:-1}
+            export CUDA_VISIBLE_DEVICES=__CUDA_DEVICE__
+            pids=()
+            mps_started=0
+            cleanup() {
+                status=$?
+                trap - EXIT INT TERM
+                for pid in "${pids[@]}"; do kill -TERM "$pid" 2>/dev/null || true; done
+                for pid in "${pids[@]}"; do wait "$pid" 2>/dev/null || true; done
+                if (( mps_started )); then
+                    printf 'quit\n' | nvidia-cuda-mps-control >/dev/null 2>&1 || true
                 fi
+                exit "$status"
             }
-            trap cleanup_pipeline EXIT
+            trap cleanup EXIT
             trap 'exit 130' INT
             trap 'exit 143' TERM
-            cd -- "$directory"
-            while (( $# )); do
-                stage=$1
-                backend=$2
-                shift 2
-                args=("$stage")
-                if [[ "$backend" == CUDA ]]; then args+=(CUDA_device=0); fi
-                printf 'Starting %s in %s\n' "$stage" "$PWD"
-                "$OXDNA_BIN" "${args[@]}" > "${stage%.input}.log" 2>&1 &
-                child=$!
-                if wait "$child"; then
-                    child=""
-                else
-                    status=$?
-                    child=""
-                    printf '%s failed (exit %s); see %s/%s.log\n' "$stage" "$status" "$PWD" "${stage%.input}" >&2
-                    exit "$status"
+            mps_root=$(mktemp -d /tmp/oxmps.XXXXXX)
+            export CUDA_MPS_PIPE_DIRECTORY="$mps_root/pipe"
+            export CUDA_MPS_LOG_DIRECTORY="$mps_root/log"
+            mkdir -p "$CUDA_MPS_PIPE_DIRECTORY" "$CUDA_MPS_LOG_DIRECTORY"
+            nvidia-cuda-mps-control -d
+            mps_started=1
+            ready=0
+            for attempt in {1..50}; do
+                if printf 'get_server_list\n' | nvidia-cuda-mps-control >/dev/null 2>&1; then
+                    ready=1
+                    break
                 fi
+                sleep 0.1
             done
-            exit 0
-        }
-        ''').lstrip('\n')
+            (( ready )) || { echo "MPS did not start; see $CUDA_MPS_LOG_DIRECTORY" >&2; exit 1; }
+            unset CUDA_VISIBLE_DEVICES
+
+            run_pipeline() {
+                local directory=$1
+                shift
+                local child="" stage backend status
+                local -a args
+                cleanup_pipeline() {
+                    if [[ -n "$child" ]]; then
+                        kill -TERM "$child" 2>/dev/null || true
+                        wait "$child" 2>/dev/null || true
+                    fi
+                }
+                trap cleanup_pipeline EXIT
+                trap 'exit 130' INT
+                trap 'exit 143' TERM
+                cd -- "$directory"
+                while (( $# )); do
+                    stage=$1
+                    backend=$2
+                    shift 2
+                    args=("$stage")
+                    if [[ "$backend" == CUDA ]]; then args+=(CUDA_device=0); fi
+                    printf 'Starting %s in %s\n' "$stage" "$PWD"
+                    "$OXDNA_BIN" "${args[@]}" > "${stage%.input}.log" 2>&1 &
+                    child=$!
+                    if wait "$child"; then
+                        child=""
+                    else
+                        status=$?
+                        child=""
+                        printf '%s failed (exit %s); see %s/%s.log\n' "$stage" "$status" "$PWD" "${stage%.input}" >&2
+                        exit "$status"
+                    fi
+                done
+                exit 0
+            }
+            ''').lstrip('\n')
     bash_text = bash_text.replace('__OXDNA_PATH__', quote(Path(oxdna_path).as_posix()))
     bash_text = bash_text.replace('__CUDA_DEVICE__', quote(str(cuda_device)))
 
@@ -250,17 +276,12 @@ def _write_mps_batch(ct, output, batch, oxdna_path, cuda_device):
         bash_text += 'pids+=("$!")\n'
 
     bash_text += dedent(r'''
-        failed=0
-        for index in "${!pids[@]}"; do
-            if ! wait "${pids[$index]}"; then failed=1; fi
-            unset 'pids[index]'
-        done
-        exit "$failed"
-        ''')
+            failed=0
+            for index in "${!pids[@]}"; do
+                if ! wait "${pids[$index]}"; then failed=1; fi
+                unset 'pids[index]'
+            done
+            exit "$failed"
+            ''')
 
-    # Write this individual bash file out
-    batch_name = f'mps_batch_{ct}.sh'
-    batch_bash = output / batch_name
-    batch_bash.write_text(bash_text, encoding="utf-8", newline="\n")
-
-    return batch_name
+    return bash_text

@@ -27,8 +27,6 @@ for file in Path('example_inputs').iterdir():
             path_top=top,
             protocol=protocol,
             num_seeds=3,  # Specify num independent RNG sims of this input (default=1)
-            use_retries=True,  # Setting this true adds a fallback mechanism for simulations that fail due to nucelotide-to-nucleotide distances subtly exceeding a threshold
-            max_num_retries=3,
             filename=None,  # OPTIONAL, default will be to the shared dat/top name
         )
     )
@@ -39,4 +37,6 @@ create_mps_bash(
     output_directory='output_files',  # Where to store copies of input files + bash script to run
     num_parallel_simulations=5,  # Specify number of simulations to place in parallel, you must determine this as it is oxDNA system and hardward (GPU)-dependent
     cuda_device=0,  # Specify which GPU to place these simulations onto
+    use_retries=True,  # Setting this true adds a fallback mechanism for simulations that fail due to nucelotide-to-nucleotide distances subtly exceeding a threshold
+    max_num_retries=3,
 )
