@@ -4,7 +4,7 @@ from pathlib import Path
 protocol = SimulationProtocol(name='min-relax-simulate')
 protocol.add_minimization()
 protocol.add_relaxation()
-protocol.add_simulation()
+protocol.add_simulation(steps=1_000_000)  # Short sims just for verification
 
 
 # Read in input oxDNA top and dats

@@ -1,28 +1,158 @@
 import math
 from pathlib import Path
 import re
+from typing import Literal
 
 
 class SimulationProtocol:
-    def __init__(self, name):
+    def __init__(self, name: str) -> None:
         self.name = name
         self.stages = {}
         self._ct = 1
 
-    def _add(self, protocol, sim_type):
+    def _add(self, protocol: "ProtocolStage", sim_type: str) -> None:
         """ Adds a protocol to the simulation pipeline """
         name = f'{self._ct}_{sim_type}'
         self.stages[name] = protocol
         self._ct += 1
 
-    def add_minimization(self, sim_name: str='minimize', **kwargs):
-        self._add(MinimizationProtocol(**kwargs), sim_name)
+    def add_minimization(
+            self,
+            sim_name: str = 'minimize',
+            *,
+            steps: int = 1_000,
+            dt: float = 0.005,
+            minimization_max_step: float = 0.005,
+            max_backbone_force: float = 5.0,
+            max_backbone_force_far: float = 10.0,
+            refresh_vel: bool = True,
+            print_conf_interval: int = 100,
+            print_energy_every: int = 10,
+            temperature: float | str = "20C",
+            interaction_type: str = "DNA2",
+            salt_concentration: float = 1.0,
+            use_average_seq: bool = True,
+            seq_dep_file: str | Path | None = None,
+            restart_step_counter: bool = True,
+            time_scale: Literal["linear", "log_lin"] = "linear",
+            print_conf_ppc: int | None = None,
+            verlet_skin: float = 0.2,
+            external_forces_file: str | Path | None = None,
+    ) -> None:
+        self._add(MinimizationProtocol(
+            steps=steps,
+            dt=dt,
+            minimization_max_step=minimization_max_step,
+            max_backbone_force=max_backbone_force,
+            max_backbone_force_far=max_backbone_force_far,
+            refresh_vel=refresh_vel,
+            print_conf_interval=print_conf_interval,
+            print_energy_every=print_energy_every,
+            temperature=temperature,
+            interaction_type=interaction_type,
+            salt_concentration=salt_concentration,
+            use_average_seq=use_average_seq,
+            seq_dep_file=seq_dep_file,
+            restart_step_counter=restart_step_counter,
+            time_scale=time_scale,
+            print_conf_ppc=print_conf_ppc,
+            verlet_skin=verlet_skin,
+            external_forces_file=external_forces_file,
+        ), sim_name)
 
-    def add_relaxation(self, sim_name: str='relax', **kwargs):
-        self._add(RelaxationProtocol(**kwargs), sim_name)
+    def add_relaxation(
+            self,
+            sim_name: str = 'relax',
+            *,
+            steps: int = 2_000_000,
+            dt: float = 0.002,
+            diff_coeff: float = 2.5,
+            newtonian_steps: int = 1,
+            max_backbone_force: float = 5.0,
+            max_backbone_force_far: float = 10.0,
+            max_density_multiplier: float = 1.0,
+            refresh_vel: bool = True,
+            print_conf_interval: int = 100_000,
+            print_energy_every: int = 10_000,
+            temperature: float | str = "20C",
+            interaction_type: str = "DNA2",
+            salt_concentration: float = 1.0,
+            use_average_seq: bool = True,
+            seq_dep_file: str | Path | None = None,
+            restart_step_counter: bool = True,
+            time_scale: Literal["linear", "log_lin"] = "linear",
+            print_conf_ppc: int | None = None,
+            verlet_skin: float = 0.2,
+            external_forces_file: str | Path | None = None,
+    ) -> None:
+        self._add(RelaxationProtocol(
+            steps=steps,
+            dt=dt,
+            diff_coeff=diff_coeff,
+            newtonian_steps=newtonian_steps,
+            max_backbone_force=max_backbone_force,
+            max_backbone_force_far=max_backbone_force_far,
+            max_density_multiplier=max_density_multiplier,
+            refresh_vel=refresh_vel,
+            print_conf_interval=print_conf_interval,
+            print_energy_every=print_energy_every,
+            temperature=temperature,
+            interaction_type=interaction_type,
+            salt_concentration=salt_concentration,
+            use_average_seq=use_average_seq,
+            seq_dep_file=seq_dep_file,
+            restart_step_counter=restart_step_counter,
+            time_scale=time_scale,
+            print_conf_ppc=print_conf_ppc,
+            verlet_skin=verlet_skin,
+            external_forces_file=external_forces_file,
+        ), sim_name)
 
-    def add_simulation(self, sim_name: str='simulation', **kwargs):
-        self._add(MDProtocol(**kwargs), sim_name)
+    def add_simulation(
+            self,
+            sim_name: str = 'simulation',
+            *,
+            steps: int = 10_000_000,
+            dt: float = 0.005,
+            diff_coeff: float = 0.5,
+            newtonian_steps: int = 53,
+            max_density_multiplier: float = 1.0,
+            refresh_vel: bool = False,
+            print_conf_interval: int = 100_000,
+            print_energy_every: int = 10_000,
+            observables_file: str | Path | None = None,
+            temperature: float | str = "20C",
+            interaction_type: str = "DNA2",
+            salt_concentration: float = 1.0,
+            use_average_seq: bool = True,
+            seq_dep_file: str | Path | None = None,
+            restart_step_counter: bool = True,
+            time_scale: Literal["linear", "log_lin"] = "linear",
+            print_conf_ppc: int | None = None,
+            verlet_skin: float = 0.2,
+            external_forces_file: str | Path | None = None,
+    ) -> None:
+        self._add(MDProtocol(
+            steps=steps,
+            dt=dt,
+            diff_coeff=diff_coeff,
+            newtonian_steps=newtonian_steps,
+            max_density_multiplier=max_density_multiplier,
+            refresh_vel=refresh_vel,
+            print_conf_interval=print_conf_interval,
+            print_energy_every=print_energy_every,
+            observables_file=observables_file,
+            temperature=temperature,
+            interaction_type=interaction_type,
+            salt_concentration=salt_concentration,
+            use_average_seq=use_average_seq,
+            seq_dep_file=seq_dep_file,
+            restart_step_counter=restart_step_counter,
+            time_scale=time_scale,
+            print_conf_ppc=print_conf_ppc,
+            verlet_skin=verlet_skin,
+            external_forces_file=external_forces_file,
+        ), sim_name)
 
 
 class ProtocolStage:
@@ -49,13 +179,13 @@ class ProtocolStage:
             use_average_seq: bool = True,
             seq_dep_file: str | Path | None = None,
             restart_step_counter: bool = True,
-            time_scale: str = "linear",
+            time_scale: Literal["linear", "log_lin"] = "linear",
             print_conf_interval: int = 100_000,
             print_conf_ppc: int | None = None,
             print_energy_every: int = 1_000,
             verlet_skin: float = 0.2,
             external_forces_file: str | Path | None = None,
-    ):
+    ) -> None:
         for name, value in (
                 ("steps", steps),
                 ("print_conf_interval", print_conf_interval),
@@ -152,7 +282,7 @@ class ProtocolStage:
             raise ValueError(f"{name} must not be empty")
         return Path(value)
 
-    def add_stage_data(self, seed, dat, top, lastconf):
+    def add_stage_data(self, seed: int, dat: str | Path, top: str | Path, lastconf: str | Path) -> None:
         """ This is the data that is simulation-specific and is added in when the mps_bash file is written """
         self.seed = seed
         self.conf_file = dat
@@ -197,13 +327,9 @@ class MinimizationProtocol(ProtocolStage):
      or awkward designs, you will likely not need much minimization.
 
     Some minimization-specific options are
-    - ``minimization_max_step`` which bounds the translation and rotation per iteration
-    - ``dt`` is required by oxDNA's inherited MD input parser, but does not control the minimization displacement
-    - ``refresh_vel=True`` allows initialization from configurations with zero angular momenta
-
-    Reference:
-    https://github.com/lorenzo-rovigatti/oxDNA/blob/master/src/Backends/MinBackend.cpp
-    https://github.com/lorenzo-rovigatti/oxDNA/blob/master/src/Backends/MDBackend.cpp
+    - minimization_max_step which bounds the translation and rotation per iteration
+    - dt is required by oxDNA's inherited MD input parser, but does not control the minimization displacement
+    - refresh_vel=True allows initialization from configurations with zero angular momenta
     """
 
     def __init__(
@@ -217,7 +343,16 @@ class MinimizationProtocol(ProtocolStage):
             refresh_vel: bool = True,
             print_conf_interval: int = 100,
             print_energy_every: int = 10,
-            **kwargs,
+            temperature: float | str = "20C",
+            interaction_type: str = "DNA2",
+            salt_concentration: float = 1.0,
+            use_average_seq: bool = True,
+            seq_dep_file: str | Path | None = None,
+            restart_step_counter: bool = True,
+            time_scale: Literal["linear", "log_lin"] = "linear",
+            print_conf_ppc: int | None = None,
+            verlet_skin: float = 0.2,
+            external_forces_file: str | Path | None = None,
     ) -> None:
         for name, value in (
                 ("dt", dt),
@@ -235,9 +370,18 @@ class MinimizationProtocol(ProtocolStage):
 
         super().__init__(
             steps=steps,
+            temperature=temperature,
+            interaction_type=interaction_type,
+            salt_concentration=salt_concentration,
+            use_average_seq=use_average_seq,
+            seq_dep_file=seq_dep_file,
+            restart_step_counter=restart_step_counter,
+            time_scale=time_scale,
             print_conf_interval=print_conf_interval,
+            print_conf_ppc=print_conf_ppc,
             print_energy_every=print_energy_every,
-            **kwargs,
+            verlet_skin=verlet_skin,
+            external_forces_file=external_forces_file,
         )
 
         self.backend = "CPU"
@@ -259,17 +403,12 @@ class RelaxationProtocol(ProtocolStage):
     The backbone-force parameters modify the bonded potential and do not require an external force file. An optional
     external_forces_file can supply additional forces (e.g. mutual trap forces for heavily-strained configs). Another
     optional feature is the max_density_multiplier which allocates more memory to the data structures used to manage
-    cell lists on CUDA. It can be necessary to increase this number in large boxes / those with large local densities
+    cell lists on CUDA. It may be necessary to increase this number in large boxes / those with large local densities
     of nucleotides.
 
-    CUDA particle sorting is disabled when that file is supplied, since oxDNA does not support that combination.
-    CUDA uses mixed precision, Verlet lists, and edge-based forces. Note that the CUDA device is not supplied here as
-    that is established during the bash-writing process
-
-    Reference:
-    https://github.com/lorenzo-rovigatti/oxDNA/blob/master/src/CUDA/Thermostats/CUDAThermostatFactory.cu
-    https://github.com/lorenzo-rovigatti/oxDNA/blob/master/src/Backends/Thermostats/LangevinThermostat.cpp
-    https://github.com/lorenzo-rovigatti/oxDNA/blob/master/src/CUDA/Backends/MD_CUDABackend.cu
+    CUDA particle sorting is disabled when an external forces file is supplied, since oxDNA does not support that
+    combination. I have fixed CUDA to use mixed precision, Verlet lists, and edge-based forces. Note that the CUDA
+    device is not supplied here as that is established during the bash-writing process
     """
 
     def __init__(
@@ -285,7 +424,16 @@ class RelaxationProtocol(ProtocolStage):
             refresh_vel: bool = True,
             print_conf_interval: int = 100_000,
             print_energy_every: int = 10_000,
-            **kwargs,
+            temperature: float | str = "20C",
+            interaction_type: str = "DNA2",
+            salt_concentration: float = 1.0,
+            use_average_seq: bool = True,
+            seq_dep_file: str | Path | None = None,
+            restart_step_counter: bool = True,
+            time_scale: Literal["linear", "log_lin"] = "linear",
+            print_conf_ppc: int | None = None,
+            verlet_skin: float = 0.2,
+            external_forces_file: str | Path | None = None,
     ) -> None:
         for name, value in (
                 ("dt", dt),
@@ -308,9 +456,18 @@ class RelaxationProtocol(ProtocolStage):
 
         super().__init__(
             steps=steps,
+            temperature=temperature,
+            interaction_type=interaction_type,
+            salt_concentration=salt_concentration,
+            use_average_seq=use_average_seq,
+            seq_dep_file=seq_dep_file,
+            restart_step_counter=restart_step_counter,
+            time_scale=time_scale,
             print_conf_interval=print_conf_interval,
+            print_conf_ppc=print_conf_ppc,
             print_energy_every=print_energy_every,
-            **kwargs,
+            verlet_skin=verlet_skin,
+            external_forces_file=external_forces_file,
         )
 
         self.backend = "CUDA"
@@ -337,19 +494,13 @@ class MDProtocol(ProtocolStage):
     Defaults here are 1e7 (10,000,000) steps with dt=0.005, the Brownian thermostat, diff_coeff=0.5, and
     newtonian_steps=53. Trajectory output occurs every 100,000 steps and energy output every 10,000 steps.
 
-    Note that you may want to "stack" multiple MD simulations in parallel (i.e,. simulation 1e8 steps to "get away"
-    from the relaxed configuration and settle into an equilibria followed by another say 5e8 steps of sampling in this
-    minimized state. Another feature is the max_density_multiplier which allocates more memory to the data structures
-    used to manage cell lists on CUDA. It can be necessary to increase this number in large boxes / those with large
+    Another potentially relevant feature is the max_density_multiplier which allocates more memory to the data structures
+    used to manage cell lists on CUDA. It may be necessary to increase this number in large boxes / those with large
     local densities of nucleotides.
 
-    CUDA particle sorting is disabled when that file is supplied, since oxDNA does not support that combination.
-    CUDA uses mixed precision, Verlet lists, and edge-based forces. Note that the CUDA device is not supplied here as
-    that is established during the bash-writing process
-
-    Reference:
-    https://github.com/lorenzo-rovigatti/oxDNA/blob/master/src/Backends/Thermostats/BrownianThermostat.cpp
-    https://github.com/lorenzo-rovigatti/oxDNA/blob/master/src/CUDA/Thermostats/CUDABrownianThermostat.cu
+    CUDA particle sorting is disabled when an external forces file is supplied, since oxDNA does not support that
+    combination. I have fixed CUDA to use mixed precision, Verlet lists, and edge-based forces. Note that the CUDA
+    device is not supplied here as that is established during the bash-writing process
     """
 
     def __init__(
@@ -364,7 +515,16 @@ class MDProtocol(ProtocolStage):
             print_conf_interval: int = 100_000,
             print_energy_every: int = 10_000,
             observables_file: str | Path | None = None,
-            **kwargs,
+            temperature: float | str = "20C",
+            interaction_type: str = "DNA2",
+            salt_concentration: float = 1.0,
+            use_average_seq: bool = True,
+            seq_dep_file: str | Path | None = None,
+            restart_step_counter: bool = True,
+            time_scale: Literal["linear", "log_lin"] = "linear",
+            print_conf_ppc: int | None = None,
+            verlet_skin: float = 0.2,
+            external_forces_file: str | Path | None = None,
     ) -> None:
         for name, value in (
                 ("dt", dt),
@@ -385,9 +545,18 @@ class MDProtocol(ProtocolStage):
 
         super().__init__(
             steps=steps,
+            temperature=temperature,
+            interaction_type=interaction_type,
+            salt_concentration=salt_concentration,
+            use_average_seq=use_average_seq,
+            seq_dep_file=seq_dep_file,
+            restart_step_counter=restart_step_counter,
+            time_scale=time_scale,
             print_conf_interval=print_conf_interval,
+            print_conf_ppc=print_conf_ppc,
             print_energy_every=print_energy_every,
-            **kwargs,
+            verlet_skin=verlet_skin,
+            external_forces_file=external_forces_file,
         )
 
         self.backend = "CUDA"
