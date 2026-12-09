@@ -152,6 +152,13 @@ class ProtocolStage:
             raise ValueError(f"{name} must not be empty")
         return Path(value)
 
+    def add_stage_data(self, seed, dat, top):
+        """ This is the data that is simulation-specific and is added in when the mps_bash file is written """
+        self.seed = seed
+        self.conf_file = dat
+        self.topology = top
+
+
 class MinimizationProtocol(ProtocolStage):
     """
     Settings for oxDNA's CPU minimizer (sim_type = min) that is a typical first-pass over an input origami design file.

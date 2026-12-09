@@ -78,18 +78,17 @@ def _expand_simulation_inputs(simulation_inputs: list[SimulationInput], rng: np.
     for sim in simulation_inputs:
         for _ in range(sim.num_seeds):
             for step, protocol in sim.protocol.stages.items():
-                new_seed = None  # Generate new RNG seed
+                new_seed = int(rng.integers(0, 2**32))  # Generate new RNG seed
 
                 if '1' in step:
                     input_dat = sim.path_dat
                     input_top = sim.path_top
                 else:
                     # After the first step (i.e., likely a minimize), we need to use lastconf_file used by the
-                    protocol
                     pass
 
-                protocol.add_sim_data(
+                protocol.add_stage_data(
                     seed=new_seed,
-                    input_dat=sim.path_dat,
-                    input_top=sim.path_top,
+                    dat_name=sim.path_dat,
+                    top_name=sim.path_top,
                 )
