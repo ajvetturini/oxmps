@@ -185,6 +185,7 @@ class ProtocolStage:
             print_energy_every: int = 1_000,
             verlet_skin: float = 0.2,
             external_forces_file: str | Path | None = None,
+            max_io: float = 10.0  # NOTE: This is 1.0 by default, but that caused me issues.
     ) -> None:
         for name, value in (
                 ("steps", steps),
@@ -200,6 +201,7 @@ class ProtocolStage:
         for name, value in (
                 ("salt_concentration", salt_concentration),
                 ("verlet_skin", verlet_skin),
+                ("max_io", max_io),
         ):
             if isinstance(value, bool) or not isinstance(value, (int, float)):
                 raise TypeError(f"{name} must be a number")
@@ -254,6 +256,7 @@ class ProtocolStage:
         self.print_energy_every = print_energy_every
         self.verlet_skin = verlet_skin
         self.external_forces_file = external_forces_file
+        self.max_io = max_io
 
     @staticmethod
     def _validate_temperature(temperature: float | str) -> None:
@@ -353,6 +356,7 @@ class MinimizationProtocol(ProtocolStage):
             print_conf_ppc: int | None = None,
             verlet_skin: float = 0.2,
             external_forces_file: str | Path | None = None,
+            max_io: float = 10.0,
     ) -> None:
         for name, value in (
                 ("dt", dt),
@@ -382,6 +386,7 @@ class MinimizationProtocol(ProtocolStage):
             print_energy_every=print_energy_every,
             verlet_skin=verlet_skin,
             external_forces_file=external_forces_file,
+            max_io=max_io,
         )
 
         self.backend = "CPU"
@@ -434,6 +439,7 @@ class RelaxationProtocol(ProtocolStage):
             print_conf_ppc: int | None = None,
             verlet_skin: float = 0.2,
             external_forces_file: str | Path | None = None,
+            max_io: float = 10.0
     ) -> None:
         for name, value in (
                 ("dt", dt),
@@ -441,6 +447,7 @@ class RelaxationProtocol(ProtocolStage):
                 ("max_backbone_force", max_backbone_force),
                 ("max_backbone_force_far", max_backbone_force_far),
                 ("max_density_multiplier", max_density_multiplier),
+                ("max_io", max_io)
         ):
             if isinstance(value, bool) or not isinstance(value, (int, float)):
                 raise TypeError(f"{name} must be a number")
@@ -468,6 +475,7 @@ class RelaxationProtocol(ProtocolStage):
             print_energy_every=print_energy_every,
             verlet_skin=verlet_skin,
             external_forces_file=external_forces_file,
+            max_io=max_io,
         )
 
         self.backend = "CUDA"
@@ -525,11 +533,13 @@ class MDProtocol(ProtocolStage):
             print_conf_ppc: int | None = None,
             verlet_skin: float = 0.2,
             external_forces_file: str | Path | None = None,
+            max_io: float = 10.0
     ) -> None:
         for name, value in (
                 ("dt", dt),
                 ("diff_coeff", diff_coeff),
                 ("max_density_multiplier", max_density_multiplier),
+                ("max_io", max_io),
         ):
             if isinstance(value, bool) or not isinstance(value, (int, float)):
                 raise TypeError(f"{name} must be a number")
@@ -557,6 +567,7 @@ class MDProtocol(ProtocolStage):
             print_energy_every=print_energy_every,
             verlet_skin=verlet_skin,
             external_forces_file=external_forces_file,
+            max_io=max_io,
         )
 
         self.backend = "CUDA"
