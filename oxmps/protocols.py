@@ -211,9 +211,81 @@ class MinimizationProtocol(ProtocolStage):
         self.max_backbone_force_far = max_backbone_force_far
         self.refresh_vel = refresh_vel
 
-class RelaxationProtocol:
-    def __init__(self, **kwargs):
-        pass
+class RelaxationProtocol(ProtocolStage):
+    """
+    Settings for backbone-limited MD relaxation on CUDA that typically comes after a minimization
+
+    The defaults are 2,000,000 steps with dt=0.002, the Langevin thermostat, diff_coeff=2.5, newtonian_steps=1,
+    and backbone-force settings of 5 and 10 in reduced units. Trajectory output occurs every 100,000 steps and
+    energy output every 10,000 steps.
+
+    The backbone-force parameters modify the bonded potential and do not require an external force file. An optional
+    ``external_forces_file`` can supply additional forces (e.g. mutual trap forces for heavily-strained configs).
+
+    CUDA particle sorting is disabled when that file is supplied, since oxDNA does not support that combination.
+    CUDA uses mixed precision, Verlet lists, and edge-based forces. Note that the CUDA device is not supplied here as
+    that is established during the bash-writing process
+
+    Reference:
+    https://github.com/lorenzo-rovigatti/oxDNA/blob/master/src/CUDA/Thermostats/CUDAThermostatFactory.cu
+    https://github.com/lorenzo-rovigatti/oxDNA/blob/master/src/Backends/Thermostats/LangevinThermostat.cpp
+    https://github.com/lorenzo-rovigatti/oxDNA/blob/master/src/CUDA/Backends/MD_CUDABackend.cu
+    """
+
+    def __init__(
+            self,
+            *,
+            steps: int = 2_000_000,
+            dt: float = 0.002,
+            diff_coeff: float = 2.5,
+            newtonian_steps: int = 1,
+            max_backbone_force: float = 5.0,
+            max_backbone_force_far: float = 10.0,
+            refresh_vel: bool = True,
+            print_conf_interval: int = 100_000,
+            print_energy_every: int = 10_000,
+            **kwargs,
+    ) -> None:
+        for name, value in (
+                ("dt", dt),
+                ("diff_coeff", diff_coeff),
+                ("max_backbone_force", max_backbone_force),
+                ("max_backbone_force_far", max_backbone_force_far),
+        ):
+            if isinstance(value, bool) or not isinstance(value, (int, float)):
+                raise TypeError(f"{name} must be a number")
+            if not math.isfinite(value) or value <= 0:
+                raise ValueError(f"{name} must be finite and positive")
+
+        if isinstance(newtonian_steps, bool) or not isinstance(newtonian_steps, int):
+            raise TypeError("newtonian_steps must be an integer")
+        if newtonian_steps <= 0:
+            raise ValueError("newtonian_steps must be positive")
+        if not isinstance(refresh_vel, bool):
+            raise TypeError("refresh_vel must be a boolean")
+
+        super().__init__(
+            steps=steps,
+            print_conf_interval=print_conf_interval,
+            print_energy_every=print_energy_every,
+            **kwargs,
+        )
+
+        self.backend = "CUDA"
+        self.sim_type = "MD"
+        self.thermostat = "langevin"
+        self.dt = dt
+        self.diff_coeff = diff_coeff
+        self.newtonian_steps = newtonian_steps
+        self.max_backbone_force = max_backbone_force
+        self.max_backbone_force_far = max_backbone_force_far
+        self.refresh_vel = refresh_vel
+        self.backend_precision = "mixed"
+        self.CUDA_list = "verlet"
+        self.CUDA_sort_every = 0 if self.external_forces_file is not None else 10_000
+        self.use_edge = True
+        self.edge_n_forces = 1
+        self.cells_auto_optimisation = True
 
 class MDProtocol:
     def __init__(self, **kwargs):
