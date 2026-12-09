@@ -152,8 +152,64 @@ class ProtocolStage:
 
 
 class MinimizationProtocol(ProtocolStage):
-    def __init__(self, **kwargs):
-        pass
+    """
+    Settings for oxDNA's CPU minimizer (sim_type = min) that is a typical first-pass over an input origami design file.
+
+    The default options used are 1,000 steps with backbone-force settings of 5 and 10 in reduced units, trajectory
+     output every 100 steps, and energy output every 10 steps. Overall, unless you are working with heavily strained
+     or awkward designs, you will likely not need much minimization.
+
+    Some minimization-specific options are
+    - ``minimization_max_step`` which bounds the translation and rotation per iteration
+    - ``dt`` is required by oxDNA's inherited MD input parser, but does not control the minimization displacement
+    - ``refresh_vel=True`` allows initialization from configurations with zero angular momenta
+
+    Reference:
+    https://github.com/lorenzo-rovigatti/oxDNA/blob/master/src/Backends/MinBackend.cpp
+    https://github.com/lorenzo-rovigatti/oxDNA/blob/master/src/Backends/MDBackend.cpp
+    """
+
+    def __init__(
+            self,
+            *,
+            steps: int = 1_000,
+            dt: float = 0.005,
+            minimization_max_step: float = 0.005,
+            max_backbone_force: float = 5.0,
+            max_backbone_force_far: float = 10.0,
+            refresh_vel: bool = True,
+            print_conf_interval: int = 100,
+            print_energy_every: int = 10,
+            **kwargs,
+    ) -> None:
+        for name, value in (
+                ("dt", dt),
+                ("minimization_max_step", minimization_max_step),
+                ("max_backbone_force", max_backbone_force),
+                ("max_backbone_force_far", max_backbone_force_far),
+        ):
+            if isinstance(value, bool) or not isinstance(value, (int, float)):
+                raise TypeError(f"{name} must be a number")
+            if not math.isfinite(value) or value <= 0:
+                raise ValueError(f"{name} must be finite and positive")
+
+        if not isinstance(refresh_vel, bool):
+            raise TypeError("refresh_vel must be a boolean")
+
+        super().__init__(
+            steps=steps,
+            print_conf_interval=print_conf_interval,
+            print_energy_every=print_energy_every,
+            **kwargs,
+        )
+
+        self.backend = "CPU"
+        self.sim_type = "min"
+        self.dt = dt
+        self.minimization_max_step = minimization_max_step
+        self.max_backbone_force = max_backbone_force
+        self.max_backbone_force_far = max_backbone_force_far
+        self.refresh_vel = refresh_vel
 
 class RelaxationProtocol:
     def __init__(self, **kwargs):
