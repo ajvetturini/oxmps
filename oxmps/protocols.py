@@ -481,6 +481,7 @@ class RelaxationProtocol(ProtocolStage):
         self.backend = "CUDA"
         self.sim_type = "MD"
         self.thermostat = "langevin"
+        self.trajectory_print_momenta = False
         self.dt = dt
         self.diff_coeff = diff_coeff
         self.newtonian_steps = newtonian_steps
@@ -573,6 +574,7 @@ class MDProtocol(ProtocolStage):
         self.backend = "CUDA"
         self.sim_type = "MD"
         self.thermostat = "brownian"
+        self.trajectory_print_momenta  = False
         self.dt = dt
         self.diff_coeff = diff_coeff
         self.newtonian_steps = newtonian_steps
